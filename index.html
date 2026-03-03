@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera App - Firebase</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #000;
+            overflow: hidden;
+        }
+
+        .container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #videoStream {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        canvas {
+            display: none;
+        }
+
+        .status-box {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            z-index: 100;
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .toolbar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(to top, rgba(0, 0, 0, 1), rgba(0, 0, 0, 0.8), transparent);
+            padding: 40px 24px 24px;
+            transition: all 0.3s ease;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        .toolbar.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .photo-gallery {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+
+        .photo-item {
+            position: relative;
+            width: 80px;
+            height: 80px;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+
+        .photo-item:hover {
+            border-color: rgba(255, 255, 255, 0.8);
+            transform: scale(1.05);
+        }
+
+        .photo-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .photo-delete {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            width: 28px;
+            height: 28px;
+            background: #ef4444;
+            border: none;
+            border-radius: 50%;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            opacity: 0;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .photo-item:hover .photo-delete {
+            opacity: 1;
+        }
+
+        .photo-index {
+            position: absolute;
+            bottom: 4px;
+            right: 4px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .photo-item:hover .photo-index {
+            opacity: 1;
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-primary {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #2563eb;
+        }
+
+        .btn-danger {
+            background: #ef4444;
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+
+        .btn-success {
+            background: #10b981;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #059669;
+        }
+
+        .info-text {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 12px;
+            margin-top: 12px;
+        }
+
+        .eye-indicator {
+            position: absolute;
+            bottom: 16px;
+            right: 16px;
+            width: 24px;
+            height: 24px;
+            color: rgba(255, 255, 255, 0.4);
+            transition: all 0.3s;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.6; }
+            50% { opacity: 1; }
+        }
+
+        .status-box.capturing {
+            animation: pulse 1s infinite;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <video id="videoStream" autoplay playsinline muted></video>
+        <canvas id="captureCanvas"></canvas>
+
+        <div class="status-box" id="statusBox">Initializing...</div>
+
+        <div class="toolbar" id="toolbar">
+            <div class="photo-gallery" id="photoGallery"></div>
+            
+            <div class="controls">
+                <button class="btn-success" id="recordBtn" onclick="toggleRecording()">Start Recording</button>
+                <button class="btn-primary" id="captureBtn" onclick="capturePhotoManual()">📸 Capture Now</button>
+            </div>
+
+            <div class="info-text">
+                Photos saved: <span id="photoCount">0</span>/3 | Auto-capture every 5 seconds
+            </div>
+        </div>
+
+        <svg class="eye-indicator" id="eyeIndicator" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database.js"></script>
+
+    <script>
+        // Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyAsAf8dIViUINv0oZQQDFo9Z5zmEOsFvv4",
+            authDomain: "dhdv-6fcce.firebaseapp.com",
+            databaseURL: "https://dhdv-6fcce-default-rtdb.firebaseio.com",
+            projectId: "dhdv-6fcce",
+            storageBucket: "dhdv-6fcce.firebasestorage.app",
+            messagingSenderId: "311499222083",
+            appId: "1:311499222083:web:adb698506d33a5f7f3f8f6",
+            measurementId: "G-FXH4JHFZBV"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // State
+        const state = {
+            photos: [],
+            isRecording: false,
+            captureInterval: null,
+            toolbarTimeout: null
+        };
+
+        const elements = {
+            video: document.getElementById('videoStream'),
+            canvas: document.getElementById('captureCanvas'),
+            statusBox: document.getElementById('statusBox'),
+            toolbar: document.getElementById('toolbar'),
+            photoGallery: document.getElementById('photoGallery'),
+            photoCount: document.getElementById('photoCount'),
+            recordBtn: document.getElementById('recordBtn'),
+            captureBtn: document.getElementById('captureBtn'),
+            eyeIndicator: document.getElementById('eyeIndicator'),
+            container: document.querySelector('.container')
+        };
+
+        // Initialize Camera
+        async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'user',
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                });
+                
+                elements.video.srcObject = stream;
+                updateStatus('✅ Camera Ready - Starting in 5 seconds...', false);
+                
+                setTimeout(() => {
+                    state.isRecording = true;
+                    elements.recordBtn.textContent = 'Stop Recording';
+                    elements.recordBtn.className = 'btn-danger';
+                    startCapture();
+                }, 5000);
+            } catch (err) {
+                updateStatus('❌ Camera Access Denied', false);
+                console.error('Camera Error:', err);
+            }
+        }
+
+        // Update Status
+        function updateStatus(message, isCapturing = false) {
+            elements.statusBox.textContent = message;
+            if (isCapturing) {
+                elements.statusBox.classList.add('capturing');
+            } else {
+                elements.statusBox.classList.remove('capturing');
+            }
+        }
+
+        // Start Auto-Capture
+        function startCapture() {
+            if (state.captureInterval) clearInterval(state.captureInterval);
+            state.captureInterval = setInterval(capturePhoto, 5000);
+        }
+
+        // Stop Auto-Capture
+        function stopCapture() {
+            if (state.captureInterval) {
+                clearInterval(state.captureInterval);
+                state.captureInterval = null;
+            }
+        }
+
+        // Capture Photo
+        function capturePhoto() {
+            if (!elements.video.srcObject) return;
+
+            try {
+                const ctx = elements.canvas.getContext('2d');
+                elements.canvas.width = elements.video.videoWidth;
+                elements.canvas.height = elements.video.videoHeight;
+                
+                ctx.drawImage(elements.video, 0, 0);
+                const imageData = elements.canvas.toDataURL('image/jpeg', 0.8);
+                const timestamp = new Date().toISOString();
+
+                state.photos.push({ data: imageData, time: timestamp });
+                
+                if (state.photos.length > 3) {
+                    state.photos.shift();
+                }
+
+                updateStatus(`✅ Photo captured (${state.photos.length}/3)`, true);
+                saveToFirebase();
+                renderPhotos();
+            } catch (err) {
+                console.error('Capture Error:', err);
+                updateStatus('❌ Error capturing photo', false);
+            }
+        }
+
+        // Manual Capture
+        function capturePhotoManual() {
+            capturePhoto();
+        }
+
+        // Toggle Recording
+        function toggleRecording() {
+            state.isRecording = !state.isRecording;
+            
+            if (state.isRecording) {
+                elements.recordBtn.textContent = 'Stop Recording';
+                elements.recordBtn.className = 'btn-danger';
+                startCapture();
+                updateStatus('🔴 Recording...', false);
+            } else {
+                elements.recordBtn.textContent = 'Start Recording';
+                elements.recordBtn.className = 'btn-success';
+                stopCapture();
+                updateStatus('⏸️ Recording Paused', false);
+            }
+        }
+
+        // Render Photos
+        function renderPhotos() {
+            elements.photoGallery.innerHTML = '';
+            elements.photoCount.textContent = state.photos.length;
+
+            state.photos.forEach((photo, idx) => {
+                const div = document.createElement('div');
+                div.className = 'photo-item';
+                div.innerHTML = `
+                    <img src="${photo.data}" alt="Photo ${idx + 1}">
+                    <button class="photo-delete" onclick="deletePhoto(${idx})">×</button>
+                    <div class="photo-index">${idx + 1}</div>
+                `;
+                elements.photoGallery.appendChild(div);
+            });
+        }
+
+        // Delete Photo
+        function deletePhoto(index) {
+            state.photos.splice(index, 1);
+            saveToFirebase();
+            renderPhotos();
+        }
+
+        // Save to Firebase
+        async function saveToFirebase() {
+            try {
+                const photosData = {};
+                state.photos.forEach((photo, idx) => {
+                    photosData[`photo_${idx}`] = {
+                        timestamp: photo.time,
+                        imageBase64: photo.data.substring(0, 100000)
+                    };
+                });
+
+                await db.ref('camera-photos').set({
+                    photos: photosData,
+                    lastUpdate: new Date().toISOString(),
+                    totalPhotos: state.photos.length
+                });
+
+                console.log('✅ Saved to Firebase');
+            } catch (err) {
+                console.error('Firebase Error:', err);
+            }
+        }
+
+        // Toolbar Visibility
+        function showToolbar() {
+            elements.toolbar.classList.add('visible');
+            elements.eyeIndicator.style.opacity = '0.2';
+            
+            clearTimeout(state.toolbarTimeout);
+            state.toolbarTimeout = setTimeout(() => {
+                elements.toolbar.classList.remove('visible');
+                elements.eyeIndicator.style.opacity = '0.4';
+            }, 3000);
+        }
+
+        elements.container.addEventListener('mousemove', showToolbar);
+        elements.container.addEventListener('touchstart', showToolbar);
+
+        // Initialize
+        window.addEventListener('load', initCamera);
+
+        // Cleanup
+        window.addEventListener('beforeunload', () => {
+            if (elements.video.srcObject) {
+                elements.video.srcObject.getTracks().forEach(track => track.stop());
+            }
+        });
+    </script>
+</body>
+</html>
